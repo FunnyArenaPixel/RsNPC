@@ -226,12 +226,17 @@ public class EntityRsNPC extends EntityHuman {
                 double z = vector3.z - this.z;
                 double diff = Math.abs(x) + Math.abs(z);
                 this.motionY = this.config.getBaseMoveSpeed() * vector3.y - this.y;
-                if (this.getLevelBlock() instanceof BlockLiquid) {
-                    this.motionX = this.config.getBaseMoveSpeed() * 0.05 * (x / diff);
-                    this.motionZ = this.config.getBaseMoveSpeed() * 0.05 * (z / diff);
+                if (diff > 1e-6) {
+                    if (this.getLevelBlock() instanceof BlockLiquid) {
+                        this.motionX = this.config.getBaseMoveSpeed() * 0.05 * (x / diff);
+                        this.motionZ = this.config.getBaseMoveSpeed() * 0.05 * (z / diff);
+                    } else {
+                        this.motionX = this.config.getBaseMoveSpeed() * 0.15 * (x / diff);
+                        this.motionZ = this.config.getBaseMoveSpeed() * 0.15 * (z / diff);
+                    }
                 } else {
-                    this.motionX = this.config.getBaseMoveSpeed() * 0.15 * (x / diff);
-                    this.motionZ = this.config.getBaseMoveSpeed() * 0.15 * (z / diff);
+                    this.motionX = 0;
+                    this.motionZ = 0;
                 }
                 this.move(this.motionX, this.motionY, this.motionZ);
 
@@ -242,12 +247,15 @@ public class EntityRsNPC extends EntityHuman {
                     }
                     double dx = this.x - vector3.x;
                     double dz = this.z - vector3.z;
-                    double yaw = Math.asin(dx / Math.sqrt(dx * dx + dz * dz)) / Math.PI * 180.0D;
-                    if (dz > 0.0D) {
-                        yaw = -yaw + 180.0D;
+                    double distXZ = Math.sqrt(dx * dx + dz * dz);
+                    if (distXZ > 1e-6) {
+                        double yaw = Math.asin(Math.max(-1.0, Math.min(1.0, dx / distXZ))) / Math.PI * 180.0D;
+                        if (dz > 0.0D) {
+                            yaw = -yaw + 180.0D;
+                        }
+                        this.yaw = yaw;
+                        this.headYaw = yaw;
                     }
-                    this.yaw = yaw;
-                    this.headYaw = yaw;
                     this.pitch = 0;
                 }
             }
@@ -255,24 +263,29 @@ public class EntityRsNPC extends EntityHuman {
     }
 
     private void seePlayer() {
-        RsNPC.THREAD_POOL_EXECUTOR.execute(() -> {
-            LinkedList<Player> npd = new LinkedList<>(this.getViewers().values());
-            npd.sort((p1, p2) -> Double.compare(this.distance(p1) - this.distance(p2), 0.0D));
-            Player player = npd.poll();
-            if (player != null) {
-                double dx = this.x - player.x;
-                double dy = this.y - player.y;
-                double dz = this.z - player.z;
-                double yaw = Math.asin(dx / Math.sqrt(dx * dx + dz * dz)) / Math.PI * 180.0D;
-                double pitch = Math.round(Math.asin(dy / Math.sqrt(dx * dx + dz * dz + dy * dy)) / Math.PI * 180.0D);
+        LinkedList<Player> npd = new LinkedList<>(this.getViewers().values());
+        npd.sort((p1, p2) -> Double.compare(this.distance(p1) - this.distance(p2), 0.0D));
+        Player player = npd.poll();
+        if (player != null) {
+            double dx = this.x - player.x;
+            double dy = this.y - player.y;
+            double dz = this.z - player.z;
+            double distXZ = Math.sqrt(dx * dx + dz * dz);
+            if (distXZ > 1e-6) {
+                double yaw = Math.asin(Math.max(-1.0, Math.min(1.0, dx / distXZ))) / Math.PI * 180.0D;
                 if (dz > 0.0D) {
                     yaw = -yaw + 180.0D;
                 }
                 this.yaw = yaw;
                 this.headYaw = yaw;
-                this.pitch = pitch;
             }
-        });
+            double dist3D = Math.sqrt(dx * dx + dz * dz + dy * dy);
+            if (dist3D > 1e-6) {
+                this.pitch = Math.round(Math.asin(Math.max(-1.0, Math.min(1.0, dy / dist3D))) / Math.PI * 180.0D);
+            } else {
+                this.pitch = 0;
+            }
+        }
     }
 
     @Override
@@ -295,8 +308,10 @@ public class EntityRsNPC extends EntityHuman {
                     && ProtocolInfo.CURRENT_PROTOCOL >= ProtocolInfo.v1_21_100) {
                 if (player.getGameVersion().isNetEase()) {
                     this.getServer().getScheduler().scheduleDelayedTask(RsNPC.getInstance(), () -> {
-                        this.sendSkin(null);
-                    }, 20, true);
+                        if (!this.isClosed() && player.isOnline()) {
+                            this.sendSkin(null);
+                        }
+                    }, 20, false);
                 }
             }
 
